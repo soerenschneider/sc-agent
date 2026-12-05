@@ -74,20 +74,13 @@ func TestValidate_Vault(t *testing.T) {
 			name: "missing secret_id file with bootstrap",
 			vault: approle(func(v *vault.Vault) {
 				v.SecretIdFile = missingFile
-				v.Bootstrap = &vault.VaultBootstrap{Address: "https://approle-courier.example.com", AgeIdentityFile: ageIdentityFile}
+				v.Bootstrap = &vault.VaultBootstrap{Address: "https://approle-courier.example.com"}
 			}),
-		},
-		{
-			name: "bootstrap with missing age identity",
-			vault: approle(func(v *vault.Vault) {
-				v.Bootstrap = &vault.VaultBootstrap{Address: "https://approle-courier.example.com", AgeIdentityFile: missingFile}
-			}),
-			wantErr: true,
 		},
 		{
 			name: "bootstrap with invalid wrap_ttl",
 			vault: approle(func(v *vault.Vault) {
-				v.Bootstrap = &vault.VaultBootstrap{Address: "https://approle-courier.example.com", AgeIdentityFile: ageIdentityFile, WrapTtl: "2 minutes"}
+				v.Bootstrap = &vault.VaultBootstrap{Address: "https://approle-courier.example.com", WrapTtl: "2 minutes"}
 			}),
 			wantErr: true,
 		},
@@ -111,7 +104,7 @@ func TestValidate_Vault(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			conf := Config{Vault: map[string]vault.Vault{"default": tt.vault}}
+			conf := Config{Age: &Age{IdentityFile: ageIdentityFile}, Vault: map[string]vault.Vault{"default": tt.vault}}
 			err := Validate(conf)
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)

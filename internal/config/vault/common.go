@@ -28,15 +28,15 @@ type Vault struct {
 }
 
 // VaultBootstrap configures fetching a wrapped secret_id from approle-courier if the secret_id file is missing or the
-// secret_id is no longer valid.
+// secret_id is no longer valid. The challenge is decrypted using the machine's age identity, configured in the global
+// age section.
 type VaultBootstrap struct {
 	Address string `yaml:"address" validate:"required,http_url"`
 	// MachineId defaults to the hostname.
 	MachineId string `yaml:"machine_id"`
 	// RoleName defaults to the role_name of the Vault client.
-	RoleName        string `yaml:"role_name"`
-	AgeIdentityFile string `yaml:"age_identity_file" validate:"required,file"`
-	WrapTtl         string `yaml:"wrap_ttl" validate:"omitempty,duration"`
+	RoleName string `yaml:"role_name"`
+	WrapTtl  string `yaml:"wrap_ttl" validate:"omitempty,duration"`
 }
 
 type VaultApproleCidrResolver struct {

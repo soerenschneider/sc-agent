@@ -87,11 +87,16 @@ All successfully authenticated users share the same permissions, no distinguishe
 If the `secret_id_file` is missing, contains a wrapping token that can not be unwrapped anymore or Vault rejects the
 `secret_id`, a new response-wrapped `secret_id` can be fetched from [approle-courier](https://github.com/soerenschneider/approle-courier).
 The agent authenticates using an age-encrypted challenge, so its age identity must be registered with approle-courier.
+The machine's single age identity is configured once via `age.identity_file` and shared by all components that decrypt
+age encrypted data.
 Before unwrapping, the wrapping token's `creation_path` is verified. Attempts are rate limited with an exponential
 backoff (1m up to 1h). Transient failures before a `secret_id` could have been created, e.g. while approle-courier is
 unreachable, are retried sooner (1m up to 5m). Afterwards the `secret_id` is rotated as usual.
 
 ```yaml
+age:
+  identity_file: /etc/sc-agent/age.key
+
 vault:
   default:
     auth_method: approle
@@ -101,7 +106,6 @@ vault:
     secret_id_file: /etc/sc-agent/secret-id
     bootstrap:
       address: https://approle-courier.example.com
-      age_identity_file: /etc/sc-agent/age.key
       machine_id: node-42   # optional, defaults to the hostname
       role_name: demo       # optional, defaults to the client's role_name
       wrap_ttl: 2m          # optional

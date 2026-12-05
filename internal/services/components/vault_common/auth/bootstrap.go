@@ -10,13 +10,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
-	"os"
 	"strings"
 	"sync"
 	"time"
 
-	"filippo.io/age"
-	"filippo.io/age/armor"
 	"github.com/hashicorp/vault/api"
 	"github.com/rs/zerolog/log"
 	"github.com/soerenschneider/sc-agent/internal/metrics"
@@ -50,7 +47,7 @@ type SecretIdBootstrapper struct {
 	mount      string
 	roleName   string
 	wrapTtl    time.Duration
-	identities []age.Identity
+	decrypter  Decrypter
 	httpClient *http.Client
 	// metricsLabel is the secret_id file the bootstrapped secret_id is written to
 	metricsLabel string
@@ -66,7 +63,12 @@ type SecretIdBootstrapper struct {
 
 type BootstrapOption func(b *SecretIdBootstrapper) error
 
-func NewSecretIdBootstrapper(address, machineId, mount, roleName, ageIdentityFile string, opts ...BootstrapOption) (*SecretIdBootstrapper, error) {
+// Decrypter decrypts data encrypted to the machine's age identity.
+type Decrypter interface {
+	Decrypt(ciphertext []byte) ([]byte, error)
+}
+
+func NewSecretIdBootstrapper(address, machineId, mount, roleName string, decrypter Decrypter, opts ...BootstrapOption) (*SecretIdBootstrapper, error) {
 	if address == "" {
 		return nil, errors.New("no approle-courier address provided")
 	}
@@ -77,9 +79,8 @@ func NewSecretIdBootstrapper(address, machineId, mount, roleName, ageIdentityFil
 		return nil, errors.New("no approle mount or role name provided")
 	}
 
-	identities, err := readAgeIdentities(ageIdentityFile)
-	if err != nil {
-		return nil, err
+	if decrypter == nil {
+		return nil, errors.New("no age decrypter provided")
 	}
 
 	b := &SecretIdBootstrapper{
@@ -88,7 +89,7 @@ func NewSecretIdBootstrapper(address, machineId, mount, roleName, ageIdentityFil
 		mount:      mount,
 		roleName:   roleName,
 		wrapTtl:    defaultBootstrapWrapTtl,
-		identities: identities,
+		decrypter:  decrypter,
 		httpClient: newBootstrapHttpClient(),
 		backoff:    bootstrapMinBackoff,
 		retryDelay: bootstrapMinRetryDelay,
@@ -125,20 +126,6 @@ func newBootstrapHttpClient() *http.Client {
 	transport := http.DefaultTransport.(*http.Transport).Clone()
 	transport.DialContext = (&net.Dialer{Timeout: bootstrapDialTimeout, KeepAlive: 30 * time.Second}).DialContext
 	return &http.Client{Timeout: bootstrapHttpTimeout, Transport: transport}
-}
-
-func readAgeIdentities(file string) ([]age.Identity, error) {
-	f, err := os.Open(file)
-	if err != nil {
-		return nil, fmt.Errorf("could not open age identity file: %w", err)
-	}
-	defer f.Close()
-
-	identities, err := age.ParseIdentities(f)
-	if err != nil {
-		return nil, fmt.Errorf("could not parse age identity file %q: %w", file, err)
-	}
-	return identities, nil
 }
 
 // WrappedSecretId fetches a new response-wrapped secret_id and returns the wrapping token after verifying with Vault
@@ -352,16 +339,9 @@ func (b *SecretIdBootstrapper) post(ctx context.Context, path, bearer string, qu
 }
 
 func (b *SecretIdBootstrapper) decrypt(armored string) (string, error) {
-	r, err := age.Decrypt(armor.NewReader(strings.NewReader(armored)), b.identities...)
+	plaintext, err := b.decrypter.Decrypt([]byte(armored))
 	if err != nil {
 		return "", err
-	}
-	plaintext, err := io.ReadAll(io.LimitReader(r, maxResponseSize))
-	if err != nil {
-		return "", err
-	}
-	if len(plaintext) == 0 {
-		return "", errors.New("empty plaintext")
 	}
 	return string(plaintext), nil
 }

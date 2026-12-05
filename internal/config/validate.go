@@ -29,7 +29,7 @@ func Validate(s any) error {
 		}
 
 		validate.RegisterStructValidation(validateVault, vault.Vault{})
-		validate.RegisterStructValidation(validateVaultClients, Config{})
+		validate.RegisterStructValidation(validateConfig, Config{})
 	})
 
 	return validate.Struct(s)
@@ -56,6 +56,29 @@ func validateVault(sl validator.StructLevel) {
 
 	if info, err := os.Stat(conf.SecretIdFile); err != nil || info.IsDir() {
 		sl.ReportError(conf.SecretIdFile, "SecretIdFile", "SecretIdFile", "file", "")
+	}
+}
+
+func validateConfig(sl validator.StructLevel) {
+	validateVaultClients(sl)
+	validateAgeIdentity(sl)
+}
+
+// validateAgeIdentity makes sure the machine's age identity is configured if any component decrypts age encrypted
+// data.
+func validateAgeIdentity(sl validator.StructLevel) {
+	conf, ok := sl.Current().Interface().(Config)
+	if !ok {
+		return
+	}
+	if conf.AgeIdentityFile() != "" {
+		return
+	}
+
+	for id, client := range conf.Vault {
+		if client.Bootstrap != nil {
+			sl.ReportError(client.Bootstrap, fmt.Sprintf("Vault[%s].Bootstrap", id), "Bootstrap", "age_identity_required", "")
+		}
 	}
 }
 

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/soerenschneider/sc-agent/pkg/agecrypt"
 	"io/fs"
 	"os"
 	"sync"
@@ -32,9 +33,11 @@ func getVaultClient(key string) *vault_common.VaultCommon {
 
 // BuildVaultClients builds all configured Vault clients. Clients that can not be built are skipped and flagged as
 // degraded, components depending on them will subsequently fail to build.
-func BuildVaultClients(conf config.Config) {
+// BuildVaultClients builds all configured Vault clients. The decrypter is the machine's default age decrypter, it may
+// be nil if no age identity is configured.
+func BuildVaultClients(conf config.Config, decrypter *agecrypt.Decrypter) {
 	for clientId, vaultConf := range conf.Vault {
-		if err := buildVaultClient(clientId, vaultConf); err != nil {
+		if err := buildVaultClient(clientId, vaultConf, decrypter); err != nil {
 			log.Error().Str("component", "vault").Str("client", clientId).Err(err).Msg("could not build vault client, running in degraded mode")
 			metrics.SetComponentDegraded(vault_common.DegradedComponentName(clientId))
 		}
@@ -92,7 +95,7 @@ func staticCidrs(args any) ([]string, error) {
 	}
 }
 
-func buildVaultClient(clientId string, conf vault_config.Vault) error {
+func buildVaultClient(clientId string, conf vault_config.Vault, decrypter *agecrypt.Decrypter) error {
 	mutex.Lock()
 	defer mutex.Unlock()
 
@@ -105,7 +108,7 @@ func buildVaultClient(clientId string, conf vault_config.Vault) error {
 	vaultConf.Address = conf.Address
 	vaultConf.MaxRetries = 5
 
-	auth, err := buildVaultAuth(conf)
+	auth, err := buildVaultAuth(conf, decrypter)
 	if err != nil {
 		return err
 	}
@@ -213,7 +216,7 @@ func WaitForLogin(ctx context.Context, clientId string) error {
 	}
 }
 
-func buildVaultAuth(conf vault_config.Vault) (vault.AuthMethod, error) {
+func buildVaultAuth(conf vault_config.Vault, decrypter *agecrypt.Decrypter) (vault.AuthMethod, error) {
 	switch conf.AuthMethod {
 	case "token":
 		return auth.NewTokenAuth(conf.Token)
@@ -243,7 +246,7 @@ func buildVaultAuth(conf vault_config.Vault) (vault.AuthMethod, error) {
 		}
 
 		if conf.Bootstrap != nil {
-			bootstrapper, err := buildSecretIdBootstrapper(conf)
+			bootstrapper, err := buildSecretIdBootstrapper(conf, decrypter)
 			if err != nil {
 				return nil, fmt.Errorf("could not build secret_id bootstrapper: %w", err)
 			}
@@ -256,7 +259,12 @@ func buildVaultAuth(conf vault_config.Vault) (vault.AuthMethod, error) {
 	}
 }
 
-func buildSecretIdBootstrapper(conf vault_config.Vault) (*auth.SecretIdBootstrapper, error) {
+func buildSecretIdBootstrapper(conf vault_config.Vault, decrypter *agecrypt.Decrypter) (*auth.SecretIdBootstrapper, error) {
+	// don't pass a nil pointer as non-nil interface
+	if decrypter == nil {
+		return nil, errors.New("no age identity available to decrypt the bootstrap challenge")
+	}
+
 	machineId := conf.Bootstrap.MachineId
 	if machineId == "" {
 		hostname, err := os.Hostname()
@@ -280,5 +288,5 @@ func buildSecretIdBootstrapper(conf vault_config.Vault) (*auth.SecretIdBootstrap
 		opts = append(opts, auth.WithBootstrapWrapTtl(wrapTtl))
 	}
 
-	return auth.NewSecretIdBootstrapper(conf.Bootstrap.Address, machineId, conf.MountApprole, roleName, conf.Bootstrap.AgeIdentityFile, opts...)
+	return auth.NewSecretIdBootstrapper(conf.Bootstrap.Address, machineId, conf.MountApprole, roleName, decrypter, opts...)
 }

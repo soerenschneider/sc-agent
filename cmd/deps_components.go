@@ -27,6 +27,7 @@ import (
 	"github.com/soerenschneider/sc-agent/internal/services/components/wol"
 	"github.com/soerenschneider/sc-agent/internal/storage"
 	"github.com/soerenschneider/sc-agent/internal/sysinfo"
+	"github.com/soerenschneider/sc-agent/pkg/agecrypt"
 	"github.com/soerenschneider/sc-agent/pkg/reboot"
 )
 
@@ -97,8 +98,14 @@ func BuildDeps(conf config.Config) *ports.Components {
 		log.Warn().Str("build_version", internal.BuildVersion).Msg("not building release watcher, no valid BuildVersion")
 	}
 
+	// a single age decrypter, built from the machine's default identity, is shared by all components
+	ageDecrypter, err := buildAgeDecrypter(conf)
+	if err != nil {
+		degrade("age", err)
+	}
+
 	// failing vault clients are flagged as degraded by the vault package itself
-	vault.BuildVaultClients(conf)
+	vault.BuildVaultClients(conf, ageDecrypter)
 
 	if conf.SecretsReplication != nil && conf.SecretsReplication.Enabled {
 		if svc, err := vault.BuildSecretReplication(conf.SecretsReplication); err != nil {
@@ -146,6 +153,16 @@ func BuildDeps(conf config.Config) *ports.Components {
 func degrade(component string, err error) {
 	log.Error().Str(logComponent, mainComponentName).Str("degraded_component", component).Err(err).Msg("could not build component, running in degraded mode")
 	metrics.SetComponentDegraded(component)
+}
+
+// buildAgeDecrypter builds the machine's default age decrypter. It returns nil without an error if no age identity is
+// configured.
+func buildAgeDecrypter(conf config.Config) (*agecrypt.Decrypter, error) {
+	identityFile := conf.AgeIdentityFile()
+	if identityFile == "" {
+		return nil, nil
+	}
+	return agecrypt.NewDecrypter(identityFile)
 }
 
 func buildHttpReplication(conf config.HttpReplication) (*http_replication_svc.Service, error) {

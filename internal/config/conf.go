@@ -49,6 +49,10 @@ type Config struct {
 
 	Vault map[string]vault.Vault `yaml:"vault" validate:"dive"`
 
+	// Age configures the machine's default age identity, which is used by all components that decrypt age encrypted
+	// data.
+	Age *Age `yaml:"age"`
+
 	Metrics *Http `yaml:"metrics"`
 
 	ConfigDir string `yaml:"config_dir"`
@@ -228,6 +232,20 @@ type NftablesSet struct {
 	Set    string `yaml:"set" validate:"required,printascii,excludesall= ;{}"`
 	// MaxTimeout optionally limits the timeout that can be requested when adding an element
 	MaxTimeout string `yaml:"max_timeout" validate:"omitempty,duration"`
+}
+
+// Age configures the age identity of this machine.
+type Age struct {
+	IdentityFile string `yaml:"identity_file" validate:"required,file"`
+}
+
+// AgeIdentityFile returns the machine's age identity file, which is shared by all components. It returns an empty
+// string if no age identity is configured.
+func (conf Config) AgeIdentityFile() string {
+	if conf.Age == nil {
+		return ""
+	}
+	return conf.Age.IdentityFile
 }
 
 type HttpReplication struct {

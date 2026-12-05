@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/soerenschneider/sc-agent/pkg/agecrypt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -185,8 +186,8 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 	dir := t.TempDir()
-	identityFile := filepath.Join(dir, "age.key")
-	if err := os.WriteFile(identityFile, []byte(identity.String()+"\n"), 0600); err != nil {
+	decrypter, err := agecrypt.NewDecrypterFromIdentities(identity)
+	if err != nil {
 		t.Fatal(err)
 	}
 
@@ -209,7 +210,7 @@ func newTestEnv(t *testing.T) *testEnv {
 		t.Fatal(err)
 	}
 
-	env.bootstrapper, err = NewSecretIdBootstrapper(bootstrapServer.URL, testMachineId, testMount, testRoleName, identityFile)
+	env.bootstrapper, err = NewSecretIdBootstrapper(bootstrapServer.URL, testMachineId, testMount, testRoleName, decrypter)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -447,8 +448,13 @@ func TestLogin_FailsIfSecretIdFileIsNotWritable(t *testing.T) {
 	if _, err := a.Login(context.Background(), env.client); err == nil {
 		t.Fatal("expected login to fail")
 	}
-	if _, err := a.Login(context.Background(), env.client); !errors.Is(err, ErrBootstrapBackoff) {
+	_, err := a.Login(context.Background(), env.client)
+	if !errors.Is(err, ErrBootstrapBackoff) {
 		t.Fatalf("expected ErrBootstrapBackoff, got %v", err)
+	}
+	var bootstrapErr *BootstrapError
+	if !errors.As(err, &bootstrapErr) || !errors.Is(bootstrapErr.BootstrapErr, ErrBootstrapBackoff) || !errors.Is(bootstrapErr.LoginErr, errSecretIDUnusable) {
+		t.Fatalf("expected BootstrapError separating login and bootstrap error, got %v", err)
 	}
 	if env.bootstrap.secretIds != 1 {
 		t.Fatalf("expected exactly one bootstrapped secret_id, got %d", env.bootstrap.secretIds)
