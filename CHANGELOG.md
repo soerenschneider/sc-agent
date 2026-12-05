@@ -1,5 +1,21 @@
 # Changelog
 
+## [1.15.0](https://github.com/soerenschneider/sc-agent/compare/v1.14.0...v1.15.0) (2026-12-05)
+
+
+### Features
+
+* **config:** reject unknown configuration keys ([0317b62](https://github.com/soerenschneider/sc-agent/commit/0317b62752ddf0c77c033935934190810cc261d0))
+* configure a single machine-wide age identity ([edd5dfc](https://github.com/soerenschneider/sc-agent/commit/edd5dfc7fc0840e0f31028c72ac6bb19c500ed6d))
+* **http_replication:** support age decryption and gpg signature verification ([9447f46](https://github.com/soerenschneider/sc-agent/commit/9447f464d14318d4fb3f0902e8305a4d56a8db0d))
+* **pki:** support generating private keys locally and signing CSRs ([55a3728](https://github.com/soerenschneider/sc-agent/commit/55a3728ea95521e420705b6970924692853393ee))
+* **reboot_manager:** add network checker ([25f7a56](https://github.com/soerenschneider/sc-agent/commit/25f7a5655d38da07f1f85782e47f42832786be19))
+
+
+### Bug Fixes
+
+* **vault:** separate bootstrap errors from login errors ([82bb20a](https://github.com/soerenschneider/sc-agent/commit/82bb20ac85feda0b3feb5bb4722c4c9b92c4f03e))
+
 ## [1.14.0](https://github.com/soerenschneider/sc-agent/compare/v1.13.1...v1.14.0) (2026-10-25)
 
 
