@@ -80,6 +80,14 @@ func validateAgeIdentity(sl validator.StructLevel) {
 			sl.ReportError(client.Bootstrap, fmt.Sprintf("Vault[%s].Bootstrap", id), "Bootstrap", "age_identity_required", "")
 		}
 	}
+
+	if conf.HttpReplication != nil && conf.HttpReplication.Enabled {
+		for id, item := range conf.HttpReplication.ReplicationItems {
+			if item.AgeDecrypt {
+				sl.ReportError(item.AgeDecrypt, fmt.Sprintf("HttpReplication.ReplicationItems[%s].AgeDecrypt", id), "AgeDecrypt", "age_identity_required", "")
+			}
+		}
+	}
 }
 
 // validateVaultClients makes sure components don't use rotation-only Vault clients and that no two approle clients

@@ -29,6 +29,7 @@ import (
 	"github.com/soerenschneider/sc-agent/internal/sysinfo"
 	"github.com/soerenschneider/sc-agent/pkg/agecrypt"
 	"github.com/soerenschneider/sc-agent/pkg/reboot"
+	"github.com/soerenschneider/sc-agent/pkg/signature"
 )
 
 var httpClient = retryablehttp.NewClient().HTTPClient
@@ -140,7 +141,7 @@ func BuildDeps(conf config.Config) *ports.Components {
 	}
 
 	if conf.HttpReplication != nil && conf.HttpReplication.Enabled {
-		if svc, err := buildHttpReplication(*conf.HttpReplication); err != nil {
+		if svc, err := buildHttpReplication(*conf.HttpReplication, ageDecrypter); err != nil {
 			degrade("http_replication", err)
 		} else {
 			ret.HttpReplication = svc
@@ -165,7 +166,7 @@ func buildAgeDecrypter(conf config.Config) (*agecrypt.Decrypter, error) {
 	return agecrypt.NewDecrypter(identityFile)
 }
 
-func buildHttpReplication(conf config.HttpReplication) (*http_replication_svc.Service, error) {
+func buildHttpReplication(conf config.HttpReplication, decrypter *agecrypt.Decrypter) (*http_replication_svc.Service, error) {
 	items := make([]http_replication.ReplicationItem, 0, len(conf.ReplicationItems))
 
 	for key, val := range conf.ReplicationItems {
@@ -190,8 +191,24 @@ func buildHttpReplication(conf config.HttpReplication) (*http_replication_svc.Se
 			}
 		}
 
+		var itemDecrypter http_replication.Decrypter
+		if val.AgeDecrypt {
+			// don't pass a nil pointer as non-nil interface
+			if decrypter == nil {
+				return nil, fmt.Errorf("item %q requires decryption but no age identity is available", key)
+			}
+			itemDecrypter = decrypter
+		}
+
+		sigVerification, err := buildSignatureVerification(val.Signature)
+		if err != nil {
+			return nil, fmt.Errorf("item %q: %w", key, err)
+		}
+
 		items = append(items, http_replication.ReplicationItem{
 			PostHooks: postHooks,
+			Signature: sigVerification,
+			Decrypter: itemDecrypter,
 			ReplicationConf: http_replication.ReplicationConf{
 				Id:             key,
 				Source:         val.Source,
@@ -203,6 +220,30 @@ func buildHttpReplication(conf config.HttpReplication) (*http_replication_svc.Se
 	}
 
 	return http_replication_svc.New(httpClient, items)
+}
+
+func buildSignatureVerification(conf *config.SignatureVerification) (*http_replication.SignatureVerification, error) {
+	if conf == nil {
+		return nil, nil
+	}
+
+	var verifier http_replication.SignatureVerifier
+	switch conf.Type {
+	case signature.TypeGpg:
+		gpgVerifier, err := signature.NewGpgVerifier(conf.PublicKeyFile)
+		if err != nil {
+			return nil, err
+		}
+		verifier = gpgVerifier
+	default:
+		return nil, fmt.Errorf("unknown signature type %q", conf.Type)
+	}
+
+	return &http_replication.SignatureVerification{
+		Type:     conf.Type,
+		Source:   conf.Source,
+		Verifier: verifier,
+	}, nil
 }
 
 func buildRebootManager(config config.Config) (ports.RebootManager, error) {

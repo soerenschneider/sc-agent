@@ -111,6 +111,34 @@ vault:
       wrap_ttl: 2m          # optional
 ```
 
+### Age encrypted and signed HTTP replication
+Items of `http_replication` can be age encrypted to the machine's age identity. With `age_decrypt: true` the payload is
+decrypted (binary or ASCII armored) using the global `age.identity_file` before it is validated and written to disk,
+so validations apply to the plaintext. Payloads that can not be decrypted are never written.
+
+```yaml
+age:
+  identity_file: /etc/sc-agent/age.key
+
+http_replication:
+  items:
+    wifi-psk:
+      source: https://files.example.com/node-42/wifi-psk.age
+      dest:
+        - /etc/wpa_supplicant/psk
+      age_decrypt: true
+      signature:
+        type: gpg
+        source: https://files.example.com/node-42/wifi-psk.age.asc
+        public_key_file: /etc/sc-agent/signing-key.asc
+```
+
+Items can be verified using a detached signature. The signature is fetched from `signature.source` and verified
+against the public key(s) in `signature.public_key_file` (armored or binary, e.g. `gpg --export --armor <key-id>`)
+before the payload is decrypted or validated, so encrypted payloads are signed as they are served, i.e. the ciphertext:
+`gpg --detach-sign --armor wifi-psk.age`. Expired or revoked keys are rejected and payloads with invalid signatures are
+never written. Currently `gpg` is the only supported `type`.
+
 ### Managing secret_ids of other AppRoles
 Additional `vault` clients can manage the `secret_id`s of other AppRoles on the same Vault instance, e.g. for services
 running on the same machine. Each AppRole rotates its own `secret_id`, so no AppRole needs permissions for other

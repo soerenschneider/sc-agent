@@ -24,6 +24,9 @@ const (
 	logComponent             = "component"
 	httpReplicationComponent = "http-replication"
 	defaultInterval          = 10 * time.Minute
+
+	// maxSignatureSize limits the size of downloaded detached signatures
+	maxSignatureSize = 1024 * 1024
 )
 
 type Client interface {
@@ -133,30 +136,31 @@ func (s *Service) autoRenew(ctx context.Context) {
 func (s *Service) Replicate(ctx context.Context, conf http_replication.ReplicationItem) error {
 	metrics.HttpReplicationTimestamp.WithLabelValues(conf.ReplicationConf.Id).SetToCurrentTime()
 	metrics.HttpReplicationRequests.WithLabelValues(conf.ReplicationConf.Id).Inc()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, conf.ReplicationConf.Source, nil)
+	data, err := s.fetch(ctx, conf.ReplicationConf.Id, conf.ReplicationConf.Source, -1)
 	if err != nil {
 		return err
 	}
 
-	resp, err := s.client.Do(req)
-	if err != nil {
-		metrics.HttpReplicationErrors.WithLabelValues(conf.ReplicationConf.Id, "request_errors").Inc()
-		return err
+	// verify the payload exactly as it is served, before it is decrypted or trimmed
+	if conf.Signature != nil {
+		signature, err := s.fetch(ctx, conf.ReplicationConf.Id, conf.Signature.Source, maxSignatureSize)
+		if err != nil {
+			return fmt.Errorf("could not fetch signature: %w", err)
+		}
+		if err := conf.Signature.Verifier.Verify(data, signature); err != nil {
+			metrics.HttpReplicationErrors.WithLabelValues(conf.ReplicationConf.Id, "signature_errors").Inc()
+			return err
+		}
 	}
 
-	defer func() {
-		_ = resp.Body.Close()
-	}()
-
-	if resp.StatusCode/100 != 2 {
-		metrics.HttpReplicationErrors.WithLabelValues(conf.ReplicationConf.Id, "request_errors").Inc()
-		return fmt.Errorf("wrong status code, expected 2xx got %d", resp.StatusCode)
-	}
-
-	data, err := io.ReadAll(resp.Body)
-	if err != nil {
-		metrics.HttpReplicationErrors.WithLabelValues(conf.ReplicationConf.Id, "data_errors").Inc()
-		return err
+	// decrypt before validating and hashing: age ciphertexts of the same plaintext differ, so the plaintext is what
+	// gets compared to the file on disk
+	if conf.Decrypter != nil {
+		data, err = conf.Decrypter.Decrypt(data)
+		if err != nil {
+			metrics.HttpReplicationErrors.WithLabelValues(conf.ReplicationConf.Id, "decryption_errors").Inc()
+			return fmt.Errorf("could not decrypt payload: %w", err)
+		}
 	}
 
 	if conf.ReplicationConf.TrimWhitespaces {
@@ -169,6 +173,44 @@ func (s *Service) Replicate(ctx context.Context, conf http_replication.Replicati
 	}
 
 	return s.updateFile(data, conf)
+}
+
+// fetch downloads the given url. If limit is not negative, bodies exceeding limit bytes are rejected.
+func (s *Service) fetch(ctx context.Context, id, url string, limit int64) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, err
+	}
+
+	resp, err := s.client.Do(req)
+	if err != nil {
+		metrics.HttpReplicationErrors.WithLabelValues(id, "request_errors").Inc()
+		return nil, err
+	}
+
+	defer func() {
+		_ = resp.Body.Close()
+	}()
+
+	if resp.StatusCode/100 != 2 {
+		metrics.HttpReplicationErrors.WithLabelValues(id, "request_errors").Inc()
+		return nil, fmt.Errorf("wrong status code, expected 2xx got %d", resp.StatusCode)
+	}
+
+	var body io.Reader = resp.Body
+	if limit >= 0 {
+		body = io.LimitReader(resp.Body, limit+1)
+	}
+	data, err := io.ReadAll(body)
+	if err != nil {
+		metrics.HttpReplicationErrors.WithLabelValues(id, "data_errors").Inc()
+		return nil, err
+	}
+	if limit >= 0 && int64(len(data)) > limit {
+		metrics.HttpReplicationErrors.WithLabelValues(id, "data_errors").Inc()
+		return nil, fmt.Errorf("response of %s exceeds %d bytes", url, limit)
+	}
+	return data, nil
 }
 
 func (s *Service) updateFile(data []byte, conf http_replication.ReplicationItem) error {

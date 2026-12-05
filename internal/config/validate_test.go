@@ -183,3 +183,118 @@ func TestValidate_VaultClients(t *testing.T) {
 		})
 	}
 }
+
+func TestValidate_AgeIdentity(t *testing.T) {
+	dir := t.TempDir()
+	secretIdFile := filepath.Join(dir, "secret-id")
+	if err := os.WriteFile(secretIdFile, []byte("secret"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	ageIdentityFile := filepath.Join(dir, "age.key")
+	if err := os.WriteFile(ageIdentityFile, []byte("AGE-SECRET-KEY-1"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	bootstrapVault := func() map[string]vault.Vault {
+		return map[string]vault.Vault{"default": {
+			Address:      "https://vault.example.com",
+			AuthMethod:   "approle",
+			RoleId:       "role",
+			SecretIdFile: secretIdFile,
+			MountApprole: "approle",
+			Bootstrap:    &vault.VaultBootstrap{Address: "https://approle-courier.example.com"},
+		}}
+	}
+	replication := func(ageDecrypt bool) *HttpReplication {
+		return &HttpReplication{
+			Enabled: true,
+			ReplicationItems: map[string]HttpReplicationItem{"item": {
+				Source:       "https://example.com/secret.age",
+				Destinations: []string{filepath.Join(dir, "secret")},
+				AgeDecrypt:   ageDecrypt,
+			}},
+		}
+	}
+
+	tests := []struct {
+		name    string
+		conf    Config
+		wantErr bool
+	}{
+		{
+			name: "bootstrap uses global identity",
+			conf: Config{Age: &Age{IdentityFile: ageIdentityFile}, Vault: bootstrapVault()},
+		},
+		{
+			name:    "bootstrap without global identity",
+			conf:    Config{Vault: bootstrapVault()},
+			wantErr: true,
+		},
+		{
+			name:    "missing global identity file",
+			conf:    Config{Age: &Age{IdentityFile: filepath.Join(dir, "missing")}},
+			wantErr: true,
+		},
+		{
+			name: "replication decrypts with global identity",
+			conf: Config{Age: &Age{IdentityFile: ageIdentityFile}, HttpReplication: replication(true)},
+		},
+		{
+			name:    "replication decrypts without identity",
+			conf:    Config{HttpReplication: replication(true)},
+			wantErr: true,
+		},
+		{
+			name: "replication without decryption",
+			conf: Config{HttpReplication: replication(false)},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Validate(tt.conf)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestValidate_HttpReplicationSignature(t *testing.T) {
+	dir := t.TempDir()
+	keyFile := filepath.Join(dir, "signing.asc")
+	if err := os.WriteFile(keyFile, []byte("key"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	conf := func(sig *SignatureVerification) Config {
+		return Config{HttpReplication: &HttpReplication{
+			Enabled: true,
+			ReplicationItems: map[string]HttpReplicationItem{"item": {
+				Source:       "https://example.com/file",
+				Destinations: []string{filepath.Join(dir, "file")},
+				Signature:    sig,
+			}},
+		}}
+	}
+
+	tests := []struct {
+		name    string
+		sig     *SignatureVerification
+		wantErr bool
+	}{
+		{name: "gpg", sig: &SignatureVerification{Type: "gpg", Source: "https://example.com/file.asc", PublicKeyFile: keyFile}},
+		{name: "unknown type", sig: &SignatureVerification{Type: "minisign", Source: "https://example.com/file.asc", PublicKeyFile: keyFile}, wantErr: true},
+		{name: "missing source", sig: &SignatureVerification{Type: "gpg", PublicKeyFile: keyFile}, wantErr: true},
+		{name: "missing public key", sig: &SignatureVerification{Type: "gpg", Source: "https://example.com/file.asc", PublicKeyFile: filepath.Join(dir, "missing")}, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := Validate(conf(tt.sig))
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("Validate() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
+	}
+}

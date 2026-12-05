@@ -76,11 +76,32 @@ func (f *FileValidation) Accept(value []byte) (bool, error) {
 	return result, nil
 }
 
+// Decrypter decrypts the downloaded payload before it is validated and written to disk.
+type Decrypter interface {
+	Decrypt(ciphertext []byte) ([]byte, error)
+}
+
+// SignatureVerifier verifies a detached signature of the downloaded payload.
+type SignatureVerifier interface {
+	Verify(data, signature []byte) error
+}
+
+// SignatureVerification describes where to fetch a detached signature from and how to verify it.
+type SignatureVerification struct {
+	Type     string
+	Source   string
+	Verifier SignatureVerifier
+}
+
 type ReplicationItem struct {
 	ReplicationConf ReplicationConf
 	Destination     StorageImplementation
-	PostHooks       []domain.PostHook
-	Status          Status
+	// Signature is optional, payloads are not verified if it is nil
+	Signature *SignatureVerification
+	// Decrypter is optional, payloads are stored verbatim if it is nil
+	Decrypter Decrypter
+	PostHooks []domain.PostHook
+	Status    Status
 }
 
 type StorageImplementation interface {

@@ -64,12 +64,25 @@ func convertFileValidation(item *http_replication.FileValidation) *FileValidatio
 	}
 }
 
+func convertSignatureVerification(item *http_replication.SignatureVerification) *SignatureVerification {
+	if item == nil {
+		return nil
+	}
+
+	return &SignatureVerification{
+		Type:   SignatureVerificationType(item.Type),
+		Source: item.Source,
+	}
+}
+
 func convertHttpReplicationItem(item http_replication.ReplicationItem) ReplicationHttpItem {
 	return ReplicationHttpItem{
 		Id:             item.ReplicationConf.Id,
 		DestUris:       item.ReplicationConf.Destinations,
 		Source:         item.ReplicationConf.Source,
 		FileValidation: convertFileValidation(item.ReplicationConf.FileValidation),
+		Signature:      convertSignatureVerification(item.Signature),
+		AgeDecrypt:     item.Decrypter != nil,
 		PostHooks:      convertPosthooks(item.PostHooks),
 		Status:         convertHttpReplicationStatus(item.Status),
 	}

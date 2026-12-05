@@ -258,6 +258,20 @@ type HttpReplicationItem struct {
 	Destinations []string          `yaml:"dest" validate:"required"`
 	PostHooks    map[string]string `yaml:"post_hooks"`
 	Validation   *FileValidation   `yaml:"validation"`
+	// AgeDecrypt decrypts the downloaded payload using the age identity configured in the global age section.
+	AgeDecrypt bool `yaml:"age_decrypt"`
+	// Signature verifies a detached signature of the downloaded payload before it is processed any further.
+	Signature *SignatureVerification `yaml:"signature"`
+}
+
+// SignatureVerification configures the verification of a detached signature of a downloaded payload. The signature is
+// made over the payload as it is served, i.e. over the ciphertext of encrypted payloads.
+type SignatureVerification struct {
+	Type string `yaml:"type" validate:"required,oneof=gpg"`
+	// Source is the url of the detached signature.
+	Source string `yaml:"source" validate:"required,http_url"`
+	// PublicKeyFile contains the trusted public key(s), e.g. the output of "gpg --export --armor <key-id>".
+	PublicKeyFile string `yaml:"public_key_file" validate:"required,file"`
 }
 
 type FileValidation struct {

@@ -963,6 +963,24 @@ components:
           x-go-type-skip-optional-pointer: true
           description: invert the result of the check
 
+    SignatureVerification:
+      type: object
+      title: SignatureVerification
+      description: "Verification of a detached signature of the downloaded payload"
+      properties:
+        type:
+          type: string
+          example: "gpg"
+          x-go-type-skip-optional-pointer: true
+          description: The type of the signature.
+          enum:
+            - gpg
+        source:
+          type: string
+          example: "https://example.com/ca.crt.asc"
+          x-go-type-skip-optional-pointer: true
+          description: url of the detached signature
+
     ReplicationHttpItem:
       type: object
       title: HttpReplicationItem
@@ -988,6 +1006,13 @@ components:
             type: string
         file_validation:
           $ref: '#/components/schemas/FileValidation'
+        signature:
+          $ref: '#/components/schemas/SignatureVerification'
+        age_decrypt:
+          type: boolean
+          example: true
+          x-go-type-skip-optional-pointer: true
+          description: whether the payload is decrypted using the configured age identity
         status:
           type: string
           example: "synced"
