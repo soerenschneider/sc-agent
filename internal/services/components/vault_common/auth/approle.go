@@ -138,7 +138,7 @@ func (a *AppRoleAuth) Login(ctx context.Context, client *api.Client) (*api.Secre
 
 	wrappingToken, bootstrapErr := a.bootstrapper.WrappedSecretId(ctx, client)
 	if bootstrapErr != nil {
-		return nil, fmt.Errorf("%w, bootstrapping secret_id failed: %w", err, bootstrapErr)
+		return nil, &BootstrapError{LoginErr: err, BootstrapErr: bootstrapErr}
 	}
 	log.Info().Str("subcomponent", "auth-approle").Str("component", "vault").Err(err).Msg("bootstrapped new secret_id as the configured one is not usable")
 

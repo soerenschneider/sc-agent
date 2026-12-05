@@ -202,6 +202,23 @@ type bootstrapErrorResponse struct {
 	Errors []string `json:"errors"`
 }
 
+// BootstrapError is returned if the configured secret_id is not usable and bootstrapping a new one failed as well.
+// Both errors are kept apart, so callers can tell the error returned by Vault from the one of the bootstrap attempt.
+type BootstrapError struct {
+	// LoginErr is the error that made the configured secret_id unusable
+	LoginErr error
+	// BootstrapErr is the error of the attempt to bootstrap a new secret_id
+	BootstrapErr error
+}
+
+func (e *BootstrapError) Error() string {
+	return fmt.Sprintf("%v, bootstrapping secret_id failed: %v", e.LoginErr, e.BootstrapErr)
+}
+
+func (e *BootstrapError) Unwrap() []error {
+	return []error{e.LoginErr, e.BootstrapErr}
+}
+
 // statusError is returned if approle-courier rejected a request.
 type statusError struct {
 	code   int

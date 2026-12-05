@@ -10,6 +10,7 @@ import (
 	vault "github.com/hashicorp/vault/api"
 	"github.com/rs/zerolog/log"
 	"github.com/soerenschneider/sc-agent/internal/metrics"
+	"github.com/soerenschneider/sc-agent/internal/services/components/vault_common/auth"
 )
 
 const (
@@ -65,8 +66,15 @@ func (t *TokenRenewer) StartTokenRenewal(ctx context.Context) {
 				}
 
 				logEvent := log.Error().Str("component", vaultTokenRenewerComponent).Str("client", t.clientName).Err(err)
+				// only take the status code from the login error, a failed bootstrap attempt is logged separately
+				loginErr := err
+				var bootstrapErr *auth.BootstrapError
+				if errors.As(err, &bootstrapErr) {
+					loginErr = bootstrapErr.LoginErr
+					logEvent = logEvent.AnErr("bootstrap_error", bootstrapErr.BootstrapErr)
+				}
 				var respErr *vault.ResponseError
-				if errors.As(err, &respErr) {
+				if errors.As(loginErr, &respErr) {
 					logEvent = logEvent.Int("status_code", respErr.StatusCode)
 				}
 				logEvent.Msg("unable to authenticate to Vault, retrying")
