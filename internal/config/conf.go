@@ -1,6 +1,7 @@
 package config
 
 import (
+	"bytes"
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
@@ -358,7 +359,9 @@ func readConfigFile(confFile string, conf *Config) error {
 		return err
 	}
 
-	return yaml.Unmarshal(content, conf)
+	decoder := yaml.NewDecoder(bytes.NewReader(content))
+	decoder.KnownFields(true)
+	return decoder.Decode(&conf)
 }
 
 func readConfigDir(confDir string, conf *Config) error {
