@@ -61,18 +61,49 @@ func (v *VaultX509Client) Issue(ctx context.Context, req x509.CertificateConfig)
 		return nil, fmt.Errorf("could not issue certficate: %w", err)
 	}
 
+	return parseCertResponse(resp, true)
+}
+
+// Sign lets Vault sign the given PEM encoded CSR. The private key never leaves the host, therefore the returned
+// CertData does not contain a private key.
+func (v *VaultX509Client) Sign(ctx context.Context, req x509.CertificateConfig, csr []byte) (*pki.CertData, error) {
+	if len(csr) == 0 {
+		return nil, errors.New("empty csr provided")
+	}
+
+	reqData := getVaultIssueRequest(req)
+	reqData["csr"] = string(csr)
+	path := fmt.Sprintf("%s/sign/%s", v.mountPath, req.Role)
+	resp, err := v.client.WriteWithContext(ctx, path, reqData)
+	if err != nil {
+		return nil, fmt.Errorf("could not sign csr: %w", err)
+	}
+
+	certData, err := parseCertResponse(resp, false)
+	if err != nil {
+		return nil, err
+	}
+	certData.Csr = csr
+	return certData, nil
+}
+
+func parseCertResponse(resp *vault.Secret, expectPrivateKey bool) (*pki.CertData, error) {
 	if resp == nil || resp.Data == nil {
 		return nil, fmt.Errorf("empty response: %w", domain.ErrVaultInvalidResponse)
 	}
 
-	privKeyData, found := resp.Data["private_key"]
-	if !found {
-		return nil, fmt.Errorf("response is missing 'private_key' data: %w", domain.ErrVaultInvalidResponse)
-	}
+	var privKey string
+	if expectPrivateKey {
+		privKeyData, found := resp.Data["private_key"]
+		if !found {
+			return nil, fmt.Errorf("response is missing 'private_key' data: %w", domain.ErrVaultInvalidResponse)
+		}
 
-	privKey, conversionOk := privKeyData.(string)
-	if !conversionOk {
-		return nil, fmt.Errorf("could not convert 'private_key' data to string: %w", domain.ErrVaultInvalidResponse)
+		var conversionOk bool
+		privKey, conversionOk = privKeyData.(string)
+		if !conversionOk {
+			return nil, fmt.Errorf("could not convert 'private_key' data to string: %w", domain.ErrVaultInvalidResponse)
+		}
 	}
 
 	certData, found := resp.Data["certificate"]

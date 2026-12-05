@@ -43,6 +43,7 @@ type X509CertStore interface {
 
 type X509Client interface {
 	Issue(ctx context.Context, req domain.CertificateConfig) (*pki.CertData, error)
+	Sign(ctx context.Context, req domain.CertificateConfig, csr []byte) (*pki.CertData, error)
 	ReadCa(ctx context.Context, binary bool) ([]byte, error)
 	ReadCaChain(ctx context.Context) ([]byte, error)
 	ReadCrl(ctx context.Context, binary bool) ([]byte, error)
@@ -180,9 +181,8 @@ func (s *Service) Issue(ctx context.Context, conf domain.ManagedCertificateConfi
 		log.Info().Str(logComponent, pkiServiceComponent).Str(logCommonName, conf.CertificateConfig.CommonName).Str(logAction, "issuing").Err(err).Msg("issuing new certificate")
 	}
 
-	cert, err := s.client.Issue(ctx, getRequest(conf))
+	cert, err := s.requestCertificate(ctx, getRequest(conf))
 	if err != nil {
-		metrics.PkiErrors.WithLabelValues(conf.CertificateConfig.Id, "issue").Inc()
 		return err
 	}
 
@@ -209,13 +209,56 @@ func (s *Service) Issue(ctx context.Context, conf domain.ManagedCertificateConfi
 	return nil
 }
 
+func (s *Service) requestCertificate(ctx context.Context, req domain.CertificateConfig) (*pki.CertData, error) {
+	if !req.GenerateKeyLocally {
+		cert, err := s.client.Issue(ctx, req)
+		if err != nil {
+			metrics.PkiErrors.WithLabelValues(req.Id, "issue").Inc()
+			return nil, err
+		}
+		return cert, nil
+	}
+
+	key, err := pki.GeneratePrivateKey(req.KeyType, req.KeyBits)
+	if err != nil {
+		metrics.PkiErrors.WithLabelValues(req.Id, "generate_key").Inc()
+		return nil, fmt.Errorf("could not generate private key: %w", err)
+	}
+
+	keyPem, err := pki.EncodePrivateKeyPem(key)
+	if err != nil {
+		metrics.PkiErrors.WithLabelValues(req.Id, "generate_key").Inc()
+		return nil, fmt.Errorf("could not encode private key: %w", err)
+	}
+
+	csr, err := pki.CreateCsrPem(key, req.CommonName, req.AltNames, req.IpSans)
+	if err != nil {
+		metrics.PkiErrors.WithLabelValues(req.Id, "generate_csr").Inc()
+		return nil, err
+	}
+
+	cert, err := s.client.Sign(ctx, req, csr)
+	if err != nil {
+		metrics.PkiErrors.WithLabelValues(req.Id, "sign").Inc()
+		return nil, err
+	}
+
+	cert.PrivateKey = keyPem
+	return cert, nil
+}
+
 func getRequest(conf domain.ManagedCertificateConfig) domain.CertificateConfig {
 	return domain.CertificateConfig{
+		Id:         conf.CertificateConfig.Id,
 		Role:       conf.CertificateConfig.Role,
 		CommonName: conf.CertificateConfig.CommonName,
 		Ttl:        conf.CertificateConfig.Ttl,
 		AltNames:   conf.CertificateConfig.AltNames,
 		IpSans:     conf.CertificateConfig.IpSans,
+
+		GenerateKeyLocally: conf.CertificateConfig.GenerateKeyLocally,
+		KeyType:            conf.CertificateConfig.KeyType,
+		KeyBits:            conf.CertificateConfig.KeyBits,
 	}
 }
 

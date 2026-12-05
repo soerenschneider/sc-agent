@@ -30,6 +30,11 @@ type CertificateConfig struct {
 	Ttl        string   `json:"ttl"`
 	AltNames   []string `json:"alt_names"`
 	IpSans     []string `json:"ip_sans"`
+
+	// GenerateKeyLocally generates the private key on this host and only sends a CSR to the CA for signing.
+	GenerateKeyLocally bool   `json:"generate_key_locally"`
+	KeyType            string `json:"key_type,omitempty"`
+	KeyBits            int    `json:"key_bits,omitempty"`
 }
 
 type Certificate struct {

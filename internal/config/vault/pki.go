@@ -27,6 +27,12 @@ type CertConfig struct {
 	AltNames   []string      `yaml:"alt_names"`
 	IpSans     []string      `yaml:"ip_sans"`
 
+	// GenerateKeyLocally generates the private key on this host and lets Vault only sign a CSR instead of
+	// letting Vault generate the private key.
+	GenerateKeyLocally bool   `yaml:"generate_key_locally"`
+	KeyType            string `yaml:"key_type" validate:"omitempty,oneof=rsa ec ed25519"`
+	KeyBits            int    `yaml:"key_bits" validate:"omitempty,oneof=224 256 384 521 2048 3072 4096 8192"`
+
 	PostHooks map[string]string `yaml:"post_hooks"`
 }
 
@@ -52,6 +58,10 @@ func (c *CertConfig) ToDomainModel() x509.ManagedCertificateConfig {
 			Ttl:        c.Ttl,
 			AltNames:   c.AltNames,
 			IpSans:     c.IpSans,
+
+			GenerateKeyLocally: c.GenerateKeyLocally,
+			KeyType:            c.KeyType,
+			KeyBits:            c.KeyBits,
 		},
 		StorageConfig: storageConf,
 		PostHooks:     postHooks,
