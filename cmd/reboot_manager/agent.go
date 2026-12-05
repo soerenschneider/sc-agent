@@ -50,6 +50,8 @@ func BuildChecker(c *config.AgentConf) (agent.Checker, error) {
 		return checkers.TcpCheckerFromMap(c.CheckerArgs)
 	case checkers.IcmpCheckerName:
 		return checkers.IcmpCheckerFromMap(c.CheckerArgs)
+	case checkers.NetworkCheckerName:
+		return checkers.NetworkCheckerFromMap(c.CheckerArgs)
 	}
 
 	return nil, fmt.Errorf("unknown checker: %s", c.CheckerName)
