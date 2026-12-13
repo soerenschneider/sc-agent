@@ -5,7 +5,7 @@ go 1.27
 toolchain go1.27.3
 
 require (
-	filippo.io/age v1.3.2
+	filippo.io/age v1.4.0
 	github.com/ProtonMail/go-crypto v1.4.1
 	github.com/adrianbrad/queue v1.7.0
 	github.com/caarlos0/env/v11 v11.4.1
